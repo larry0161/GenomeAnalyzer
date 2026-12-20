@@ -8,22 +8,23 @@ Motivation behind this script was the lack of services providing free genome ana
 ## How to use
 
 1. Download your raw data from 23andMe.
-2. Download `23&MeGenomeAnalyzer.py`. It only needs Python 3.8+; there's nothing to install.
+2. Download this repository (green **Code** button → **Download ZIP**, or `git clone`). The three files `23&MeGenomeAnalyzer.py`, `genome_report.py` and `report_template.html` need to stay together. It only needs Python 3.8+; there's nothing to install.
 3. Run it with your file:
 
    ```bash
    python3 "23&MeGenomeAnalyzer.py" YOUR_23ANDME_RAW_DATA.txt
    ```
 
-A full genome (~600k SNPs) is looked up in batches of 200 and takes a few minutes. Results are cached in `.ensembl_cache.jsonl`, so if a run is interrupted, running it again picks up where it left off, and reruns are instant.
+A full genome (~600k SNPs) is looked up in batches of 200 and takes roughly 20–30 minutes, depending on how busy Ensembl is. Results are cached in `.ensembl_cache.jsonl`, so if a run is interrupted, running it again picks up where it left off, and reruns are instant.
 
 Options:
 
 | Option | Meaning |
 |---|---|
 | `-o DIR` | write the results to `DIR` (default: current folder) |
-| `-w N` | parallel requests to Ensembl (default: 4) |
+| `-w N` | parallel requests to Ensembl (default: 12) |
 | `--cache FILE` / `--no-cache` | change or turn off the lookup cache |
+| `--no-report` | skip the HTML report |
 
 ### "certificate verify failed" on a Mac
 
@@ -35,7 +36,23 @@ open "/Applications/Python 3.13/Install Certificates.command"
 
 ## Output
 
-Two tab-separated files are produced:
+### GenomeReport.html
+
+Open this in your browser. It's a single file that works offline, and it holds:
+
+- **Highlights**: well-studied variants with plain-English explanations, such as lactose tolerance, eye color, caffeine metabolism and alcohol flush.
+- **Topics**: what your matches are about (heart, metabolism, brain…), split by strength of evidence. Click a topic to explore it.
+- **Chromosome map**: where your strong and moderate matches sit in your genome.
+- **Trait explorer**: every association you match, searchable and filterable, strongest evidence first, with links to dbSNP.
+- **Sensitive health results**: APOE type and rare ClinVar pathogenic variants. These stay hidden until you click.
+
+To get a PDF, use the report's **Save as PDF / Print** button.
+
+Evidence levels: *strong* means reported by 3+ studies, or p ≤ 10⁻²⁰. *Moderate* means 2 studies or genome-wide significance (p ≤ 5×10⁻⁸). *Limited* is everything else.
+
+### Text files
+
+Two tab-separated files are also produced:
 
 - **AnalyzedGenome.txt**: every RSID looked up, including ones missing from the database or without any associated traits.
 - **CleanedAnalysis.txt**: only the RSIDs where your genotype carries a documented risk allele.
@@ -48,6 +65,9 @@ Each trait shows how many copies of the risk allele you carry, e.g. `Brown vs. b
 
 - This is for curiosity, not medical advice. A trait association means a study linked the allele to the trait, often with a small effect.
 - Risk alleles reported on the opposite DNA strand are flipped to match 23andMe's orientation. A/T and C/G SNPs can't be resolved this way and are matched as reported.
+- Chip tests are unreliable for *very rare* variants: studies have found that most such calls are false positives. Confirm any clinical finding with a clinical-grade test before acting on it.
+- Topics are assigned automatically from trait names, so some will be off.
 - Internal 23andMe IDs (starting with `i`) and no-calls (`--`) are skipped, as Ensembl has no data for them.
+- The report and text files contain your genetic data. The included `.gitignore` keeps them out of git; take care if you share them.
 
 I hope you find the script useful. Have fun!

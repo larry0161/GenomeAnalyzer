@@ -9,7 +9,9 @@ Privacy: only RSIDs (public SNP identifiers, identical for every 23andMe
 customer) are sent to Ensembl. Your genotypes never leave your machine; the
 matching against risk alleles happens locally.
 
-Outputs (tab-separated):
+Outputs:
+  GenomeReport.html   - readable, interactive report; open it in a browser
+                        (built by genome_report.py + report_template.html)
   AnalyzedGenome.txt  - every RSID looked up, including ones with no traits
   CleanedAnalysis.txt - only RSIDs where your genotype carries a documented
                         risk allele
@@ -17,7 +19,8 @@ Outputs (tab-separated):
 Usage:
   python3 "23&MeGenomeAnalyzer.py" YOUR_23ANDME_RAW_DATA.txt
 
-Uses only the Python standard library - nothing to install.
+Uses only the Python standard library - nothing to install. Keep the three
+files (this script, genome_report.py, report_template.html) together.
 """
 
 import argparse
@@ -30,6 +33,10 @@ import time
 import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor, as_completed
+
+# genome_report.py lives next to this script
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import genome_report  # noqa: E402
 
 ENSEMBL_URL = "https://grch37.rest.ensembl.org/variation/homo_sapiens?phenotypes=1"
 MAX_BATCH = 200            # Ensembl's limit for this POST endpoint
@@ -72,6 +79,9 @@ def read_genome(path):
 # reruns are instant.
 # --------------------------------------------------------------------------
 
+CACHE_VERSION = 2  # bump when summarize() starts keeping new fields
+
+
 def load_cache(path):
     cache = {}
     if path and os.path.exists(path):
@@ -79,8 +89,14 @@ def load_cache(path):
             for line in f:
                 try:
                     entry = json.loads(line)
-                    cache[entry["rsid"]] = entry["data"]
-                except (ValueError, KeyError):
+                    data = entry["data"]
+                    # Entries from an older version lack fields the report
+                    # needs; leave them out so they're fetched again.
+                    # (None = "not in Ensembl", which is still valid.)
+                    if data is not None and data.get("v") != CACHE_VERSION:
+                        continue
+                    cache[entry["rsid"]] = data
+                except (ValueError, KeyError, AttributeError):
                     continue  # tolerate a partial last line from a crash
     return cache
 
@@ -122,9 +138,14 @@ class RateLimiter:
 def summarize(record):
     """Keep only the fields we need from an Ensembl variation record."""
     alleles = set()
+    ref = chrom = pos = None
     for m in record.get("mappings") or []:
         if m.get("assembly_name", "GRCh37") == "GRCh37" and m.get("allele_string"):
-            alleles.update(m["allele_string"].split("/"))
+            parts = m["allele_string"].split("/")
+            if ref is None:  # Ensembl lists the reference allele first
+                ref = parts[0]
+                chrom, pos = m.get("seq_region_name"), m.get("start")
+            alleles.update(parts)
     phenotypes = []
     for p in record.get("phenotypes") or []:
         trait = p.get("trait")
@@ -133,9 +154,18 @@ def summarize(record):
                 "trait": trait,
                 "risk_allele": p.get("risk_allele"),
                 "genes": p.get("genes"),
+                "source": p.get("source"),
+                "study": p.get("study"),
+                "pvalue": p.get("pvalue"),
             })
     return {
+        "v": CACHE_VERSION,
         "consequence": record.get("most_severe_consequence"),
+        "ref": ref,
+        "chrom": chrom,
+        "pos": pos,
+        "clinical_significance": record.get("clinical_significance") or [],
+        "maf": record.get("MAF"),
         "alleles": sorted(alleles),
         "phenotypes": phenotypes,
     }
@@ -305,10 +335,12 @@ def main():
     ap.add_argument("genome", help="your 23andMe raw data file")
     ap.add_argument("-o", "--out-dir", default=".",
                     help="where to write the results (default: here)")
-    ap.add_argument("-w", "--workers", type=int, default=4,
-                    help="parallel requests to Ensembl (default: 4)")
+    ap.add_argument("-w", "--workers", type=int, default=12,
+                    help="parallel requests to Ensembl (default: 12)")
     ap.add_argument("--cache", default=".ensembl_cache.jsonl",
                     help="lookup cache file (default: .ensembl_cache.jsonl)")
+    ap.add_argument("--no-report", action="store_true",
+                    help="skip the HTML report")
     ap.add_argument("--no-cache", action="store_true",
                     help="don't read or write the lookup cache")
     args = ap.parse_args()
@@ -346,6 +378,12 @@ def main():
 
     print(f"Done: {matches:,} SNPs matched a documented trait.\n"
           f"  {full_path}\n  {clean_path}", file=sys.stderr)
+
+    if not args.no_report:
+        report_path = os.path.join(args.out_dir, "GenomeReport.html")
+        genome_report.write_report(rows, cache, report_path, args.genome)
+        print(f"  {report_path}  <- open this in your browser",
+              file=sys.stderr)
 
 
 if __name__ == "__main__":
