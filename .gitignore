@@ -1,0 +1,5 @@
+# Never commit genetic data or results
+*.txt
+*.zip
+.ensembl_cache.jsonl
+__pycache__/
