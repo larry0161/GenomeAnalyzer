@@ -16,6 +16,7 @@ import datetime
 import html
 import json
 import os
+import re
 
 TEMPLATE = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                         "report_template.html")
@@ -313,12 +314,13 @@ CATEGORY_NAMES = [c for c, _ in CATEGORIES] + [OTHER]
 
 def categorize(trait):
     t = trait.lower()
-    if "protein" in t and "level" in t:   # e.g. "... p53-inducible protein levels"
+    found = next((name for name, words in CATEGORIES if any(w in t for w in words)), OTHER)
+    # "Serum cancer antigen 19.9 levels", "p53-inducible protein levels":
+    # a measurement that mentions a disease is a lab value.
+    if ("level" in t or "antigen" in t) and found in (
+            "Cancer", "Immune & inflammatory", "Rare inherited conditions", OTHER):
         return "Lab values & biomarkers"
-    for name, words in CATEGORIES:
-        if any(w in t for w in words):
-            return name
-    return OTHER
+    return found
 
 
 JUNK_TRAITS = ("not specified", "not provided", "see cases",
@@ -366,35 +368,212 @@ def evidence_tier(n_studies, best_p, clinvar=False):
     return 0
 
 
-def trait_matches(genotype, data):
-    """Yield one dict per trait where the genotype carries the risk allele."""
+# --------------------------------------------------------------------------
+# Effect direction and size
+#
+# The GWAS Catalog reports a beta for measured traits ("0.3 mmHg increase"),
+# per copy of the risk allele. Disease traits usually come without an effect
+# size in Ensembl, so for those only the direction ("more likely") is known.
+# --------------------------------------------------------------------------
+
+# Rough population standard deviations, to turn a beta in physical units into
+# "how big is this compared with normal variation between people".
+UNIT_SD = {"kg/m2": 4.5, "kg/m²": 4.5, "cm": 7.0, "mmhg": 15.0, "kg": 15.0,
+           "years": 5.0, "year": 5.0, "bpm": 11.0, "beats per minute": 11.0}
+SD_UNITS = {"unit", "units", "sd", "s.d.", "sd units", "standard deviation",
+            "standard deviations", "unit sd"}
+SIZE_CUTS = (0.05, 0.15, 0.4)   # in SDs: tiny < 0.05 <= small < 0.15 <= moderate < 0.4 <= large
+
+_BETA = re.compile(r"^\s*([0-9.]+(?:[eE][-+]?[0-9]+)?)\s*(.*?)\s*(increase|decrease)\s*$", re.I)
+
+
+MEASURED = re.compile(
+    r"level|height|index|pressure|count|volume|density|rate\b|size|thickness|length|"
+    r"circumference|concentration|ratio|measurement|age at|bmi|mass|weight|width|"
+    r"percentage|duration|score|intake|consumption|interval|distribution|abundance|"
+    r"cholesterol|triglyceride|glucose|lipid|hba1c|insulin\b|bilirubin|urate|"
+    r"creatinine|vitamin|traits?$", re.I)
+
+
+def is_measured(trait):
+    """Measured traits (height, levels...) vs. conditions (diabetes...).
+
+    The report page uses this flag too, so wording ("higher" vs "more
+    likely to have") always matches how the direction was worked out.
+    """
+    return bool(MEASURED.search(trait)) or categorize(trait) == "Lab values & biomarkers"
+
+
+def parse_beta(text):
+    """'0.0273 kg/m2 decrease' -> (0.0273, 'kg/m2', -1), or None."""
+    m = _BETA.match(text or "")
+    if not m:
+        return None
+    try:
+        value = float(m.group(1))
+    except ValueError:
+        return None
+    return value, m.group(2).strip(), 1 if m.group(3).lower() == "increase" else -1
+
+
+def in_sds(value, unit):
+    u = unit.lower()
+    if u in SD_UNITS:
+        return value
+    if u in UNIT_SD:
+        return value / UNIT_SD[u]
+    return None  # z-scores, percentages, unknown units: size can't be judged
+
+
+def fix_units(trait, betas):
+    """Blood/pulse pressure studies often report mmHg labelled as plain 'unit'."""
+    if "pressure" in trait.lower():  # blood / pulse pressure
+        return [(v, "mmHg" if u.lower() in SD_UNITS else u, d) for v, u, d in betas]
+    return betas
+
+
+def effect_summary(betas, implied=()):
+    """Return (direction, size, detail, dissent) for one trait.
+
+    betas: (value, unit, ±1) per study that reported an effect.
+    implied: ±1 per disease study without an effect size (the GWAS Catalog
+    names the risk-raising allele, so its direction is implied).
+    direction: 1 higher, -1 lower, 0 not reported, 2 studies disagree.
+    size: 0 tiny, 1 small, 2 moderate, 3 large, -1 unknown.
+    dissent: how many studies point the other way (when not "disagree").
+    """
+    dirs = [b[2] for b in betas] + list(implied)
+    if not dirs:
+        return 0, -1, "", 0
+    n_up = sum(d > 0 for d in dirs)
+    n_down = len(dirs) - n_up
+    if n_up and n_down and min(n_up, n_down) / len(dirs) > 0.25:
+        return 2, -1, "", 0
+    direction = 1 if n_up >= n_down else -1
+    dissent = n_down if direction > 0 else n_up
+    main = [b for b in betas if b[2] == direction]
+    # Prefer real-world units (mmHg, cm...): "unit" is sometimes a mislabelled
+    # raw value, and a single SNP shifting a trait by > 1 SD essentially never
+    # happens, so treat such "unit" values as unknown.
+    real = [v / UNIT_SD[u.lower()] for v, u, _ in main if u.lower() in UNIT_SD]
+    sds = sorted(real or [x for x in (in_sds(v, u) for v, u, _ in main)
+                          if x is not None and x <= 1.0])
+    size = -1
+    if sds:
+        mid = sds[len(sds) // 2]
+        size = sum(mid >= c for c in SIZE_CUTS)
+    # Show the actual number only for real-world units people recognise.
+    detail = ""
+    physical = sorted((v, u) for v, u, _ in main if u.lower() in UNIT_SD)
+    if physical:
+        v, u = physical[len(physical) // 2]
+        u = "kg/m²" if u.lower() == "kg/m2" else u
+        detail = f"{'+' if direction > 0 else '−'}{v:.2g} {u} per copy"
+    return direction, size, detail, dissent
+
+
+def carrier_fraction(risk_fwd, data):
+    """Share of people with at least one copy of the risk allele (or None)."""
+    maf, minor = data.get("maf"), data.get("minor")
+    if maf is None or not minor:
+        return None
+    if risk_fwd == minor:
+        f = maf
+    elif risk_fwd in (data.get("alleles") or []):
+        f = 1 - maf   # assumes two alleles; close enough for common SNPs
+    else:
+        return None
+    return round(1 - (1 - f) ** 2, 3)
+
+
+# --------------------------------------------------------------------------
+# Collecting matches
+# --------------------------------------------------------------------------
+
+def _new_match(trait):
+    return {"trait": pretty_trait(trait), "copies": None, "studies": set(),
+            "best_p": None, "clinvar": False, "genes": set(), "entries": [],
+            "betas": [], "risk": None}
+
+
+def _add(m, p, risk_fwd):
+    m["studies"].add(p.get("study") or f"{p.get('source')}:{len(m['studies'])}")
+    m["clinvar"] |= p.get("source") == "ClinVar"
+    m["entries"].append((risk_fwd, parse_beta(p.get("beta"))))
+    pv = parse_p(p.get("pvalue"))
+    if pv is not None and (m["best_p"] is None or pv < m["best_p"]):
+        m["best_p"] = pv
+    for g in (p.get("genes") or "").split(","):
+        g = g.strip()
+        if g and g.lower() not in ("intergenic", "na", "n/a"):
+            m["genes"].add(g)
+
+
+def usable_risk(p, alleles):
+    """The risk allele on the forward strand, or None if it can't be used."""
+    if is_junk(p["trait"]):
+        return None
+    risk = (p.get("risk_allele") or "").upper()
+    if len(risk) != 1 or risk not in "ACGT":
+        return None
+    return orient(risk, alleles)
+
+
+def _finish(m, carried=None):
+    """Pick one allele per trait and express every study's effect for it.
+
+    Studies sometimes report the same SNP from opposite alleles ("A raises
+    height" vs "G lowers height"). Prefer an allele the person carries (so
+    protective alleles show up too), else the one most studies name, and
+    flip the direction of effects reported for the other allele.
+    """
+    votes = {}
+    for risk, _ in m["entries"]:
+        votes[risk] = votes.get(risk, 0) + 1
+    pool = [a for a in votes if carried and a in carried] or list(votes)
+    m["risk"] = max(pool, key=lambda a: votes[a])
+    same = lambda risk: 1 if risk == m["risk"] else -1
+    m["betas"] = [(v, u, d * same(risk))
+                  for risk, b in m["entries"] if b for v, u, d in [b]]
+    # Disease studies without an effect size: the named allele raises risk.
+    m["implied"] = [] if is_measured(m["trait"]) else \
+        [same(risk) for risk, b in m["entries"] if not b]
+    return m
+
+
+def collect(data, keep, carried=None):
+    """Group usable phenotype entries by trait; keep(p) filters entries."""
     alleles = set(data.get("alleles") or [])
     by_trait = {}
     for p in data.get("phenotypes") or []:
-        risk = (p.get("risk_allele") or "").upper()
-        if len(risk) != 1 or risk not in "ACGT":
-            continue
-        if is_junk(p["trait"]):
-            continue
-        copies = genotype.count(orient(risk, alleles))
-        if not copies:
-            continue
-        key = p["trait"].lower()
-        m = by_trait.setdefault(key, {
-            "trait": pretty_trait(p["trait"]), "copies": 0, "studies": set(),
-            "best_p": None, "clinvar": False, "genes": set()})
-        m["copies"] = max(m["copies"], copies)
-        m["studies"].add(p.get("study") or f"{p.get('source')}:{len(m['studies'])}")
-        if p.get("source") == "ClinVar":
-            m["clinvar"] = True
-        pv = parse_p(p.get("pvalue"))
-        if pv is not None and (m["best_p"] is None or pv < m["best_p"]):
-            m["best_p"] = pv
-        for g in (p.get("genes") or "").split(","):
-            g = g.strip()
-            if g and g.lower() not in ("intergenic", "na", "n/a"):
-                m["genes"].add(g)
-    return by_trait.values()
+        risk = usable_risk(p, alleles)
+        if risk and keep(p):
+            _add(by_trait.setdefault(p["trait"].lower(), _new_match(p["trait"])), p, risk)
+    return [_finish(m, carried) for m in by_trait.values()]
+
+
+def trait_matches(genotype, data):
+    """One dict per trait where the genotype carries the trait's risk allele."""
+    out = []
+    for m in collect(data, lambda p: True, carried=set(genotype)):
+        m["copies"] = genotype.count(m["risk"])
+        if m["copies"]:
+            out.append(m)
+    return out
+
+
+def match_row(rsid, chrom, pos, genotype, data, m, cat_index):
+    n = len(m["studies"])
+    direction, size, detail, dissent = effect_summary(
+        fix_units(m["trait"], m["betas"]), m["implied"])
+    return [
+        rsid, chrom, pos, genotype,
+        ", ".join(sorted(m["genes"])), data.get("consequence") or "",
+        m["trait"], m["copies"] or None, cat_index[categorize(m["trait"])],
+        evidence_tier(n, m["best_p"], m["clinvar"]), n, m["best_p"],
+        direction, size, detail, carrier_fraction(m["risk"], data), dissent,
+        int(is_measured(m["trait"])),
+    ]
 
 
 PATHOGENIC = {"pathogenic", "likely pathogenic"}
@@ -443,13 +622,8 @@ def write_report(rows, cache, out_path, source_name):
         any_match = False
         for m in trait_matches(genotype, data):
             any_match = True
-            n = len(m["studies"])
-            matches.append([
-                rsid, chrom, int(pos) if pos.isdigit() else 0, genotype,
-                ", ".join(sorted(m["genes"])), data.get("consequence") or "",
-                m["trait"], m["copies"], cat_index[categorize(m["trait"])],
-                evidence_tier(n, m["best_p"], m["clinvar"]), n, m["best_p"],
-            ])
+            matches.append(match_row(rsid, chrom, int(pos) if pos.isdigit() else 0,
+                                     genotype, data, m, cat_index))
         matched_snps += any_match
         flag = None if rsid in NOT_FLAGGED else clinical_flag(genotype, data)
         if flag:
@@ -474,7 +648,8 @@ def write_report(rows, cache, out_path, source_name):
         "apoe": build_apoe(genotypes),
         "clinical": clinical,
         # rsid, chrom, pos, genotype, genes, consequence, trait, copies,
-        # category index, tier, n studies, best p
+        # category index, tier, n studies, best p, direction, size,
+        # effect detail, carrier fraction, studies disagreeing, measured (1/0)
         "matches": matches,
     }
     render(report, out_path)
@@ -508,32 +683,13 @@ def write_reduced_report(found, cache, out_path, source_name):
         data = cache.get(rsid)
         if not data:
             continue
-        by_trait = {}
-        for p in data.get("phenotypes") or []:
-            t = p["trait"]
-            if is_junk(t) or t not in old_text:
-                continue
-            m = by_trait.setdefault(t.lower(), {
-                "trait": pretty_trait(t), "studies": set(), "best_p": None,
-                "clinvar": False, "genes": set()})
-            m["studies"].add(p.get("study") or f"{p.get('source')}:{len(m['studies'])}")
-            m["clinvar"] |= p.get("source") == "ClinVar"
-            pv = parse_p(p.get("pvalue"))
-            if pv is not None and (m["best_p"] is None or pv < m["best_p"]):
-                m["best_p"] = pv
-            for g in (p.get("genes") or "").split(","):
-                g = g.strip()
-                if g and g.lower() not in ("intergenic", "na", "n/a"):
-                    m["genes"].add(g)
-        matched_snps += bool(by_trait)
-        for m in by_trait.values():
-            n = len(m["studies"])
-            matches.append([
-                rsid, data.get("chrom") or "", data.get("pos") or 0, None,
-                ", ".join(sorted(m["genes"])), data.get("consequence") or "",
-                m["trait"], None, cat_index[categorize(m["trait"])],
-                evidence_tier(n, m["best_p"], m["clinvar"]), n, m["best_p"],
-            ])
+        # Same rule as the full report: entries that don't say which allele
+        # carries the risk can't be matched (collect() skips them).
+        ms = collect(data, lambda p: p["trait"] in old_text)
+        matched_snps += bool(ms)
+        for m in ms:
+            matches.append(match_row(rsid, data.get("chrom") or "", data.get("pos") or 0,
+                                     None, data, m, cat_index))
     report = {
         "meta": {
             "source": os.path.basename(source_name),

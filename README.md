@@ -41,14 +41,17 @@ open "/Applications/Python 3.13/Install Certificates.command"
 Open this in your browser. It's a single file that works offline, and it holds:
 
 - **Highlights**: well-studied variants with plain-English explanations, such as lactose tolerance, eye color, caffeine metabolism and alcohol flush.
-- **Topics**: what your matches are about (heart, metabolism, brain…), split by strength of evidence. Click a topic to explore it.
+- **Topics**: what your matches are about (heart, metabolism, brain…), split by how well established each link is. Click a topic to explore it.
 - **Chromosome map**: where your strong and moderate matches sit in your genome.
-- **Trait explorer**: every association you match, searchable and filterable, strongest evidence first, with links to dbSNP.
+- **Trait explorer**: every association you match, explained in plain language, searchable and sortable (most established, biggest effect, least common), with links to dbSNP.
 - **Sensitive health results**: APOE type and rare ClinVar pathogenic variants. These stay hidden until you click.
 
 To get a PDF, use the report's **Save as PDF / Print** button.
 
-Evidence levels: *strong* means reported by 3+ studies, or p ≤ 10⁻²⁰. *Moderate* means 2 studies or genome-wide significance (p ≤ 5×10⁻⁸). *Limited* is everything else.
+Each row in the trait explorer explains in plain language:
+- **Effect**: which way the allele pushes the trait and how much (Tiny / Small / Moderate / Large compared with normal variation between people, with real units like "+0.27 cm per copy" where available). Disease studies usually don't include effect sizes in this database, so those show the direction only.
+- **How common**: the share of people carrying the allele (1000 Genomes worldwide sample).
+- **How well established**: *Well established* means 3+ studies or p ≤ 10⁻²⁰; *Likely* means 2 studies or p ≤ 5×10⁻⁸; *Preliminary* is everything else. This is about confidence that the link exists, not about how much it matters.
 
 ### Text files
 

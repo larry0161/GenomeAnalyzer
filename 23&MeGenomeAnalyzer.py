@@ -79,7 +79,7 @@ def read_genome(path):
 # reruns are instant.
 # --------------------------------------------------------------------------
 
-CACHE_VERSION = 2  # bump when summarize() starts keeping new fields
+CACHE_VERSION = 3  # bump when summarize() starts keeping new fields
 
 
 def load_cache(path):
@@ -94,7 +94,11 @@ def load_cache(path):
                     # needs; leave them out so they're fetched again.
                     # (None = "not in Ensembl", which is still valid.)
                     if data is not None and data.get("v") != CACHE_VERSION:
-                        continue
+                        # v2 entries without phenotypes gain nothing from the
+                        # new fields, so keep them; that saves re-fetching
+                        # the ~95% of SNPs with no known traits.
+                        if not (data.get("v") == 2 and not data.get("phenotypes")):
+                            continue
                     cache[entry["rsid"]] = data
                 except (ValueError, KeyError, AttributeError):
                     continue  # tolerate a partial last line from a crash
@@ -157,6 +161,7 @@ def summarize(record):
                 "source": p.get("source"),
                 "study": p.get("study"),
                 "pvalue": p.get("pvalue"),
+                "beta": p.get("beta_coefficient"),
             })
     return {
         "v": CACHE_VERSION,
@@ -166,6 +171,7 @@ def summarize(record):
         "pos": pos,
         "clinical_significance": record.get("clinical_significance") or [],
         "maf": record.get("MAF"),
+        "minor": record.get("minor_allele"),
         "alleles": sorted(alleles),
         "phenotypes": phenotypes,
     }
