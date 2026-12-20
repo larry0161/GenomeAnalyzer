@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Genome report · __REPORT_TITLE__</title>
+<title>Genome report</title>
 <style>
   :root {
     --page: #f9f9f9; --surface: #ffffff; --ink: #191919; --ink-2: #666666;
@@ -163,6 +163,11 @@
     and nothing in it has been uploaded anywhere.
   </div>
 
+  <div class="notice" id="shareable" hidden>
+    <b>Shareable version.</b> Exact genotypes, copy counts, APOE type and ClinVar results have been removed.
+    It still shows which trait-linked alleles this person carries and the highlight explanations, which is
+    personal genetic information, so share it only with people you trust.
+  </div>
   <div class="notice" id="reduced" hidden>
     <b>Reduced report.</b> This was rebuilt from an older analysis that didn't save your genotypes.
     It shows which traits were matched, but not how many copies you carry. Highlights, APOE type and
@@ -302,7 +307,7 @@ const snpLink = r => `<a href="https://www.ncbi.nlm.nih.gov/snp/${esc(r)}" targe
 
 // ---- header & stats
 const M = R.meta;
-$("meta").textContent = `${M.source} · generated ${M.generated}`;
+$("meta").textContent = `Generated ${M.generated}${M.shareable ? " · shareable version" : ""}`;
 const strong = R.matches.filter(m => m[F.tier] === 2);
 const reduced = !!M.reduced;
 const stats = reduced ? [
@@ -313,8 +318,13 @@ const stats = reduced ? [
   [fmt(M.snps), "SNPs analyzed"],
   [fmt(M.matched_snps), "SNPs linked to at least one trait"],
   [fmt(new Set(strong.map(m => m[F.trait].toLowerCase())).size), "well-established trait links"],
-  [fmt(R.clinical.length), "ClinVar flags (see sensitive section)"],
+  ...(R.clinical ? [[fmt(R.clinical.length), "ClinVar flags (see sensitive section)"]] : []),
 ];
+if (M.shareable) {
+  $("shareable").hidden = false;
+  $("sensitive-section").hidden = true;
+  $("copies").hidden = true;
+}
 if (reduced) {
   $("reduced").hidden = false;
   $("hl-section").hidden = true;
@@ -328,7 +338,7 @@ $("highlights").innerHTML = R.highlights.map(h => `
   <div class="card hl ${h.found ? "" : "missing"}">
     <div class="top"><span class="icon" aria-hidden="true">${h.icon}</span>
       <div><div class="title">${esc(h.title)}</div>
-      <div class="meta">${esc(h.gene)} · ${snpLink(h.rsids[0])} · you: <span class="gt">${esc(h.genotype)}</span></div></div></div>
+      <div class="meta">${esc(h.gene)} · ${snpLink(h.rsids[0])} ${h.genotype ? ` · you: <span class="gt">${esc(h.genotype)}</span>` : ""}</div></div></div>
     <div class="call">${esc(h.call)}</div>
     <div class="note">${esc(h.note)}</div>
   </div>`).join("");

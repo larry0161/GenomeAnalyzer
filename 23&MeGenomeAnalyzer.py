@@ -347,6 +347,9 @@ def main():
                     help="lookup cache file (default: .ensembl_cache.jsonl)")
     ap.add_argument("--no-report", action="store_true",
                     help="skip the HTML report")
+    ap.add_argument("--share", action="store_true",
+                    help="also write GenomeReport-shareable.html, without "
+                         "genotypes, APOE type or ClinVar flags")
     ap.add_argument("--no-cache", action="store_true",
                     help="don't read or write the lookup cache")
     args = ap.parse_args()
@@ -387,9 +390,13 @@ def main():
 
     if not args.no_report:
         report_path = os.path.join(args.out_dir, "GenomeReport.html")
-        genome_report.write_report(rows, cache, report_path, args.genome)
+        share_path = (os.path.join(args.out_dir, "GenomeReport-shareable.html")
+                      if args.share else None)
+        genome_report.write_report(rows, cache, report_path, share_path)
         print(f"  {report_path}  <- open this in your browser",
               file=sys.stderr)
+        if share_path:
+            print(f"  {share_path}  <- the version to share", file=sys.stderr)
 
 
 if __name__ == "__main__":

@@ -55,6 +55,8 @@ def main():
                     help="parallel requests to Ensembl (default: 4)")
     ap.add_argument("--cache", default=".ensembl_cache.jsonl",
                     help="lookup cache file (default: .ensembl_cache.jsonl)")
+    ap.add_argument("--share", action="store_true",
+                    help="also write GenomeReport-shareable.html")
     args = ap.parse_args()
 
     found = read_old_output(args.old_output)
@@ -71,9 +73,12 @@ def main():
 
     os.makedirs(args.out_dir, exist_ok=True)
     out = os.path.join(args.out_dir, "GenomeReport.html")
-    n = genome_report.write_reduced_report(found, cache, out, args.old_output)
+    share = os.path.join(args.out_dir, "GenomeReport-shareable.html") if args.share else None
+    n = genome_report.write_reduced_report(found, cache, out, share)
     print(f"Done: {n:,} trait associations.\n  {out}  <- open this in your browser",
           file=sys.stderr)
+    if share:
+        print(f"  {share}  <- the version to share", file=sys.stderr)
 
 
 if __name__ == "__main__":

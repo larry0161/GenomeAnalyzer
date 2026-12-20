@@ -13,7 +13,6 @@ All data is embedded in the HTML file; nothing is uploaded anywhere.
 """
 
 import datetime
-import html
 import json
 import os
 import re
@@ -609,7 +608,8 @@ def clinical_flag(genotype, data):
 # Report
 # --------------------------------------------------------------------------
 
-def write_report(rows, cache, out_path, source_name):
+def write_report(rows, cache, out_path, share_path=None):
+    """Write the full report, and optionally a shareable copy (see shareable())."""
     genotypes = {r[0]: r[3] for r in rows}
     cat_index = {c: i for i, c in enumerate(CATEGORY_NAMES)}
     matches, clinical = [], []
@@ -638,8 +638,8 @@ def write_report(rows, cache, out_path, source_name):
                                  consequence=data.get("consequence") or ""))
 
     report = {
+        # No input filename: 23andMe names exports after the customer.
         "meta": {
-            "source": os.path.basename(source_name),
             "generated": datetime.date.today().isoformat(),
             "snps": len(rows), "found": found, "matched_snps": matched_snps,
         },
@@ -653,7 +653,29 @@ def write_report(rows, cache, out_path, source_name):
         "matches": matches,
     }
     render(report, out_path)
+    if share_path:
+        render(shareable(report), share_path)
     return len(matches), len(clinical)
+
+
+def shareable(report):
+    """A copy without the most sensitive parts, for sending to someone.
+
+    Removes: exact genotypes and copy counts, the APOE type, ClinVar
+    flags, and genotype letters on the highlight cards. Still shows which
+    trait-linked alleles the person carries (that's what the report is
+    about), and the highlight explanations.
+    """
+    share = json.loads(json.dumps(report))   # deep copy
+    for m in share["matches"]:
+        m[3] = None   # genotype
+        m[7] = None   # copies
+    for h in share["highlights"]:
+        h["genotype"] = None
+    share["apoe"] = None
+    share["clinical"] = None
+    share["meta"]["shareable"] = True
+    return share
 
 
 def render(report, out_path):
@@ -661,14 +683,12 @@ def render(report, out_path):
         template = f.read()
     # Escape "</" so trait text can never close the <script> tag early.
     payload = json.dumps(report, separators=(",", ":")).replace("</", "<\\/")
-    page = (template
-            .replace("__REPORT_TITLE__", html.escape(report["meta"]["source"]))
-            .replace("/*__REPORT_DATA__*/null", payload))
+    page = template.replace("/*__REPORT_DATA__*/null", payload)
     with open(out_path, "w", encoding="utf-8") as f:
         f.write(page)
 
 
-def write_reduced_report(found, cache, out_path, source_name):
+def write_reduced_report(found, cache, out_path, share_path=None):
     """Report from the original script's output, which has no genotypes.
 
     `found` is a list of (rsid, old_traits_text). A trait counts as matched
@@ -692,7 +712,6 @@ def write_reduced_report(found, cache, out_path, source_name):
                                      None, data, m, cat_index))
     report = {
         "meta": {
-            "source": os.path.basename(source_name),
             "generated": datetime.date.today().isoformat(),
             "snps": None, "found": len(found), "matched_snps": matched_snps,
             "reduced": True,
@@ -702,4 +721,6 @@ def write_reduced_report(found, cache, out_path, source_name):
         "matches": matches,
     }
     render(report, out_path)
+    if share_path:
+        render(shareable(report), share_path)
     return len(matches)

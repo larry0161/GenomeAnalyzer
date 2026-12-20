@@ -25,6 +25,7 @@ Options:
 | `-w N` | parallel requests to Ensembl (default: 12) |
 | `--cache FILE` / `--no-cache` | change or turn off the lookup cache |
 | `--no-report` | skip the HTML report |
+| `--share` | also write `GenomeReport-shareable.html` (see *Sharing* below) |
 
 ### "certificate verify failed" on a Mac
 
@@ -63,6 +64,17 @@ Two tab-separated files are also produced:
 Columns: `RSID  GENOTYPE  GENE  CONSEQUENCE  POSSIBLE_TRAITS`
 
 Each trait shows how many copies of the risk allele you carry, e.g. `Brown vs. black hair color (2 copies)`.
+
+## Sharing your report
+
+`GenomeReport.html` contains your genotypes for thousands of SNPs, your APOE type and any ClinVar flags. Treat it like a medical record. Genetic data can't be changed if it leaks, and it says something about your relatives too.
+
+To send results to someone, run with `--share`. It writes `GenomeReport-shareable.html`, which leaves out:
+
+- exact genotypes and copy counts
+- APOE type and ClinVar flags (the whole sensitive section)
+
+It still shows which trait-linked alleles you carry, plus the highlight explanations. That's less, but it's still personal genetic information, so send it only to people you trust. Neither report includes your input file's name (23andMe names exports after the account holder).
 
 ## Caveats
 
