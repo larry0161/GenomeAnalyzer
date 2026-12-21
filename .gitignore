@@ -1,0 +1,8 @@
+# Never commit genetic data or results
+*.txt
+*.zip
+.ensembl_cache.jsonl
+__pycache__/
+GenomeReport*.html
+old_data/
+.DS_Store

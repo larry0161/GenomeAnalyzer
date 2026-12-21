@@ -1,0 +1,632 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Genome report</title>
+<style>
+  :root {
+    --page: #f9f9f9; --surface: #ffffff; --ink: #191919; --ink-2: #666666;
+    --grid: #e7e7e7; --axis: #c2c2c2; --accent: #257de0; --accent-ink: #1b64be;
+    --tier-0: #84b9f3; --tier-1: #257de0; --tier-2: #0e3d7e;
+    --d0: #84b9f3; --d1: #519ced; --d2: #2370cd; --d3: #1757ac; --d4: #0e3d7e;
+    --track: #efefef; --warn-bg: #fff6e0; --warn-ink: #7a5300; --shadow: 0 1px 2px rgba(0,0,0,.06);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --page: #0b0b0b; --surface: #191919; --ink: #efefef; --ink-2: #9c9c9c;
+      --grid: #303030; --axis: #474747; --accent: #338ced; --accent-ink: #6aabf1;
+      --tier-0: #1757ac; --tier-1: #338ced; --tier-2: #b6d5f8;
+      --d0: #1757ac; --d1: #257de0; --d2: #519ced; --d3: #84b9f3; --d4: #cce3fd;
+      --track: #262626; --warn-bg: #2e2510; --warn-ink: #fbd27a; --shadow: none;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--ink);
+         font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+  main { max-width: 1100px; margin: 0 auto; padding: 32px 24px 64px; }
+  h1 { font-size: 28px; margin: 0 0 4px; letter-spacing: -.01em; }
+  h2 { font-size: 19px; margin: 0 0 4px; }
+  .sub { color: var(--ink-2); font-size: 14px; }
+  section { margin-top: 36px; }
+  .card { background: var(--surface); border: 1px solid var(--grid); border-radius: 10px;
+          padding: 18px 20px; box-shadow: var(--shadow); }
+  .head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; }
+  button, select, input { font: inherit; color: var(--ink); background: var(--surface);
+          border: 1px solid var(--axis); border-radius: 6px; padding: 6px 10px; }
+  button { cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  a { color: var(--accent-ink); }
+  .notice { background: var(--warn-bg); color: var(--warn-ink); border-radius: 8px;
+            padding: 10px 14px; font-size: 14px; margin-top: 18px; }
+
+  /* Stat tiles */
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-top: 20px; }
+  .stat .n { font-size: 28px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .stat .l { color: var(--ink-2); font-size: 13px; }
+
+  /* Highlights */
+  .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; margin-top: 14px; }
+  .hl .top { display: flex; align-items: center; gap: 10px; }
+  .hl .icon { font-size: 26px; line-height: 1; }
+  .hl .title { font-weight: 600; }
+  .hl .meta { color: var(--ink-2); font-size: 12.5px; }
+  .hl .call { margin: 10px 0 6px; }
+  .hl .note { color: var(--ink-2); font-size: 13px; }
+  .hl.missing .call { color: var(--ink-2); }
+  .gt { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px;
+        background: var(--track); border-radius: 4px; padding: 1px 6px; }
+
+  /* Category chart */
+  .bars { margin-top: 12px; }
+  .bar-row { display: grid; grid-template-columns: 220px 1fr 70px; align-items: center; gap: 12px;
+             padding: 3px 0; cursor: pointer; border-radius: 6px; }
+  .bar-row:hover { background: var(--track); }
+  .bar-row.active .bar-label { font-weight: 600; }
+  .bar-label { font-size: 14px; }
+  .bar-track { height: 14px; position: relative; }
+  .bar-fill { position: absolute; left: 0; top: 0; bottom: 0; display: flex; gap: 2px; }
+  .bar-fill span { display: block; height: 100%; min-width: 2px; }
+  .bar-fill span:last-child { border-radius: 0 4px 4px 0; }
+  .bar-n { text-align: right; color: var(--ink-2); font-size: 13px; font-variant-numeric: tabular-nums; }
+  .legend { display: flex; gap: 16px; flex-wrap: wrap; color: var(--ink-2); font-size: 13px; margin-top: 10px; }
+  .legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -1px; margin-right: 6px; }
+
+  /* Chromosome map */
+  .chroms { margin-top: 12px; }
+  .chrom-row { display: grid; grid-template-columns: 34px 1fr; align-items: center; gap: 8px; height: 22px; }
+  .chrom-row .name { text-align: right; color: var(--ink-2); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+  .chrom-row svg { display: block; height: 16px; overflow: visible; }
+  .chrom-row rect[data-bin] { cursor: pointer; }
+  .chrom-row rect[data-bin]:hover { stroke: var(--ink); }
+  .tip { position: fixed; pointer-events: none; z-index: 10; background: var(--ink); color: var(--surface);
+         font-size: 12.5px; border-radius: 6px; padding: 6px 9px; max-width: 320px; display: none; }
+
+  /* Explorer */
+  .filters { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; align-items: center; }
+  .filters input[type=search] { flex: 1 1 240px; }
+  table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 14px; }
+  th { text-align: left; font-weight: 600; color: var(--ink-2); font-size: 12.5px; border-bottom: 1px solid var(--axis);
+       padding: 6px 8px; white-space: nowrap; }
+  td { border-bottom: 1px solid var(--grid); padding: 8px; vertical-align: top; }
+  td.trait { font-weight: 500; }
+  td .small { color: var(--ink-2); font-size: 12.5px; }
+  .badge { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; white-space: nowrap; }
+  .badge i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+  .meter { display: inline-flex; align-items: flex-end; gap: 2px; height: 11px; margin-right: 2px; }
+  .meter i { width: 4px; border-radius: 1px; display: block; }
+  th button.th-sort { all: unset; cursor: pointer; white-space: nowrap; }
+  th button.th-sort:hover, th button.th-sort:focus-visible { color: var(--ink); text-decoration: underline; }
+  th button.th-sort::after { content: attr(data-ind); }
+  .sort-summary { color: var(--ink-2); font-size: 13px; margin-top: 8px; }
+  .sort-summary button { font-size: 12.5px; padding: 1px 8px; margin-left: 6px; }
+  .caution { color: var(--warn-ink); }
+  .chips { display: inline-flex; border: 1px solid var(--axis); border-radius: 6px; overflow: hidden; }
+  .chips label { display: inline-flex; align-items: center; gap: 5px; padding: 6px 10px; cursor: pointer;
+                 font-size: 14px; border-left: 1px solid var(--axis); user-select: none; }
+  .chips label:first-child { border-left: 0; }
+  .chips input { position: absolute; opacity: 0; pointer-events: none; }
+  .chips label:has(input:checked) { background: var(--track); font-weight: 600; }
+  .chips label:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .chips label:not(:has(input:checked)) { color: var(--ink-2); }
+  .toggle { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; cursor: pointer; }
+  tr.group { cursor: pointer; }
+  tr.group:hover { background: var(--track); }
+  tr.group td.trait::before { content: "▸ "; color: var(--ink-2); }
+  tr.group.open td.trait::before { content: "▾ "; }
+  tr.child td { background: var(--page); }
+  tr.child td.trait { padding-left: 26px; }
+  .pager { display: flex; justify-content: space-between; align-items: center; margin-top: 12px;
+           color: var(--ink-2); font-size: 13px; }
+  .table-wrap { overflow-x: auto; }
+  .howto { background: var(--track); border-radius: 8px; padding: 10px 14px; margin-top: 12px; font-size: 13.5px; }
+  .howto ul { margin: 6px 0 0; padding-left: 18px; color: var(--ink-2); }
+  .howto li { margin: 2px 0; }
+  td .say { color: var(--ink-2); font-size: 13px; font-weight: 400; margin-top: 3px; max-width: 46ch; }
+  td .big { font-weight: 500; white-space: nowrap; }
+  .empty { padding: 24px; text-align: center; color: var(--ink-2); }
+
+  /* Sensitive */
+  details.sensitive > summary { cursor: pointer; font-weight: 600; font-size: 16px; list-style: none; }
+  details.sensitive > summary::before { content: "▸ "; color: var(--ink-2); }
+  details.sensitive[open] > summary::before { content: "▾ "; }
+  .flag { border-top: 1px solid var(--grid); padding: 10px 0; }
+  ul.about { padding-left: 20px; color: var(--ink-2); font-size: 14px; }
+
+  @media (max-width: 640px) {
+    .bar-row { grid-template-columns: 130px 1fr 50px; }
+    .hide-sm { display: none; }
+  }
+  @media print {
+    body { background: #fff; color: #000; font-size: 11pt; }
+    main { padding: 0; max-width: none; }
+    .no-print, .filters, .pager button { display: none !important; }
+    .card { box-shadow: none; break-inside: avoid; }
+    section { break-inside: auto; }
+    .hl { break-inside: avoid; }
+    tr { break-inside: avoid; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <div class="head">
+    <div>
+      <h1>Your genome report</h1>
+      <div class="sub" id="meta"></div>
+    </div>
+    <button class="no-print" onclick="window.print()">Save as PDF / Print</button>
+  </div>
+  <div class="notice">
+    For curiosity and learning, not medical advice. Most associations here come from population
+    studies and have small effects on any one person. This file was generated on your computer
+    and nothing in it has been uploaded anywhere.
+  </div>
+
+  <div class="notice" id="shareable" hidden>
+    <b>Shareable version.</b> Exact genotypes, copy counts, APOE type and ClinVar results have been removed.
+    It still shows which trait-linked alleles this person carries and the highlight explanations, which is
+    personal genetic information, so share it only with people you trust.
+  </div>
+  <div class="notice" id="reduced" hidden>
+    <b>Reduced report.</b> This was rebuilt from an older analysis that didn't save your genotypes.
+    It shows which traits were matched, but not how many copies you carry. Highlights, APOE type and
+    ClinVar flags need the raw 23andMe file, so they're left out. The old analysis also didn't correct
+    for DNA strand, so a few matches may be wrong or missing. Rerun on your raw data for the full report.
+  </div>
+
+  <div class="stats" id="stats"></div>
+
+  <section id="hl-section">
+    <h2>Highlights</h2>
+    <div class="sub">Well-studied variants with clear, everyday effects.</div>
+    <div class="cards" id="highlights"></div>
+  </section>
+
+  <section class="card">
+    <h2>What your matches are about</h2>
+    <div class="sub">Traits where you carry the reported risk allele, grouped by topic. Click a topic to explore it below.</div>
+    <div class="bars" id="bars"></div>
+    <div class="legend" id="tier-legend"></div>
+  </section>
+
+  <section class="card">
+    <h2>Where they are in your genome</h2>
+    <div class="sub">Each chromosome is split into 2 Mb sections, shaded by how many of your SNPs with well-established or likely trait links fall there. Hover for details; click a section to list it below.</div>
+    <div class="chroms" id="chroms"></div>
+    <div class="legend" id="chrom-legend"></div>
+  </section>
+
+  <section class="card" id="explorer">
+    <h2>Trait explorer</h2>
+    <div class="sub">Every trait linked to an allele you carry.</div>
+    <div class="howto">
+      <b>How to read this table</b>
+      <ul>
+        <li><b>Effect</b>: what one copy of the allele does on average across thousands of people.
+          Almost all are tiny: a fraction of a centimetre of height, or slightly higher odds of a condition.</li>
+        <li><b>How common</b>: the share of people with at least one copy of the allele. If most people carry it, it's ordinary, not a warning sign.</li>
+        <li><b>How well established</b>: how sure researchers are that the link is real, from most to least:
+          <span id="howto-meters"></span>. It says nothing about how big or important the effect is.</li>
+        <li>Click a column heading to sort by it; click it again to reverse. Click another heading to sort by that
+          first, with the earlier one breaking ties (the small numbers show the order). Turn on <b>Group by trait</b> to see one line per trait.</li>
+        <li>No single row is a diagnosis. Common traits and conditions come from thousands of small genetic nudges plus lifestyle and environment.</li>
+      </ul>
+    </div>
+    <div class="filters">
+      <input type="search" id="q" placeholder="Search traits, genes, SNP IDs or regions (e.g. cholesterol, APOE, rs7412, chr6:30-32Mb)">
+      <select id="cat"><option value="">All topics</option></select>
+      <div class="chips" id="tiers" role="group" aria-label="How well established">
+        <label><input type="checkbox" value="2" checked><span class="m2"></span> Well established</label>
+        <label><input type="checkbox" value="1" checked><span class="m1"></span> Likely</label>
+        <label><input type="checkbox" value="0"><span class="m0"></span> Preliminary</label>
+      </div>
+      <select id="size">
+        <option value="-2">Any effect size</option>
+        <option value="2">Moderate or large effects only</option>
+      </select>
+      <select id="copies">
+        <option value="0">1 or 2 copies</option>
+        <option value="2">2 copies only</option>
+      </select>
+      <label class="toggle"><input type="checkbox" id="group"> Group by trait</label>
+      <button id="reset">Reset</button>
+    </div>
+    <div class="sort-summary"><span id="sort-summary"></span></div>
+    <div class="table-wrap"><table>
+      <thead><tr>
+        <th data-sort="trait"><button class="th-sort">Trait and what the link means</button></th>
+        <th data-sort="size"><button class="th-sort">Effect</button></th>
+        <th data-sort="common"><button class="th-sort">How common</button></th>
+        <th data-sort="tier"><button class="th-sort">How well established</button></th>
+        <th>SNP · you</th>
+      </tr></thead>
+      <tbody id="rows"></tbody>
+    </table></div>
+    <div class="pager"><span id="count"></span>
+      <span><button id="prev">← Prev</button> <button id="next">Next →</button></span></div>
+  </section>
+
+  <section class="card" id="sensitive-section">
+    <details class="sensitive" id="sensitive">
+      <summary>Sensitive health results</summary>
+      <p class="sub">These can be upsetting. They're hidden until you choose to look.
+        A chip test is a screening tool: studies have found that most chip calls of <em>very rare</em>
+        disease variants are false positives. Confirm anything here with a clinical-grade test and a
+        doctor or genetic counselor before acting on it.</p>
+      <div id="apoe"></div>
+      <h3 style="font-size:15px;margin:18px 0 4px">ClinVar pathogenic variants you appear to carry</h3>
+      <div id="clinical"></div>
+    </details>
+  </section>
+
+  <section>
+    <h2>About this report</h2>
+    <ul class="about">
+      <li><b>How well established.</b> <i>Well established</i>: reported by 3+ studies, or p ≤ 10⁻²⁰.
+        <i>Likely</i>: 2 studies or genome-wide significance (p ≤ 5×10⁻⁸). <i>Preliminary</i>: everything else, including conditions ClinVar lists for a variant
+        (ClinVar lists them even for variants it rates benign; rare pathogenic ones appear in the sensitive section).</li>
+      <li><b>Effect.</b> Taken from the studies' reported effect per copy of the allele. Sizes compare it with normal variation between people
+        (tiny &lt; 0.05 standard deviations, small &lt; 0.15, moderate &lt; 0.4, large above that). Effects for conditions are usually reported as odds
+        ratios, which this database doesn't include, so most show "Size unknown".</li>
+      <li><b>How common.</b> The share of people with at least one copy, from the 1000 Genomes worldwide sample. It varies a lot between populations.</li>
+      <li><b>Copies.</b> How many copies of the reported risk allele your genotype carries (1 or 2).
+        "Risk allele" is the study's term; for many traits it just means "the allele linked to a higher value".</li>
+      <li><b>Strand.</b> Risk alleles reported on the opposite DNA strand were flipped to match 23andMe.
+        A/T and C/G SNPs can't be resolved this way and are matched as reported.</li>
+      <li><b>Sources.</b> Ensembl GRCh37 variation data, which combines the NHGRI-EBI GWAS Catalog, ClinVar and others.
+        Topics are assigned automatically from trait names, so some will be off.</li>
+    </ul>
+  </section>
+</main>
+<div class="tip" id="tip"></div>
+
+<script>
+const R = /*__REPORT_DATA__*/null;
+const TIER = ["Preliminary", "Likely", "Well established"];
+// 3-step meter: more filled bars = better established.
+const meter = t => `<span class="meter" aria-hidden="true">${[0, 1, 2].map(k =>
+  `<i style="height:${5 + k * 3}px;background:${k <= t ? tierVar(t) : "var(--grid)"}"></i>`).join("")}</span>`;
+const SIZE = ["Tiny", "Small", "Moderate", "Large"];
+const CHROMS = [["1",249250621],["2",243199373],["3",198022430],["4",191154276],["5",180915260],
+  ["6",171115067],["7",159138663],["8",146364022],["9",141213431],["10",135534747],["11",135006516],
+  ["12",133851895],["13",115169878],["14",107349540],["15",102531392],["16",90354753],["17",81195210],
+  ["18",78077248],["19",59128983],["20",63025520],["21",48129895],["22",51304566],["X",155270560],
+  ["Y",59373566],["MT",16569]];
+// match row fields
+const F = {rsid:0, chrom:1, pos:2, gt:3, genes:4, cons:5, trait:6, copies:7, cat:8, tier:9, n:10, p:11,
+           dir:12, size:13, detail:14, carriers:15, dissent:16, measured:17};
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const fmt = n => n.toLocaleString();
+const fmtP = p => p == null ? "" : p === 0 ? "< 10⁻³⁰⁰" : p.toExponential(0).replace("e-", "×10⁻").replace(/\d+$/, d =>
+  d.split("").map(c => "⁰¹²³⁴⁵⁶⁷⁸⁹"[c]).join(""));
+const tierVar = t => `var(--tier-${t})`;
+const snpLink = r => `<a href="https://www.ncbi.nlm.nih.gov/snp/${esc(r)}" target="_blank" rel="noopener">${esc(r)}</a>`;
+
+// ---- header & stats
+const M = R.meta;
+$("meta").textContent = `Generated ${M.generated}${M.shareable ? " · shareable version" : ""}`;
+const strong = R.matches.filter(m => m[F.tier] === 2);
+const reduced = !!M.reduced;
+const stats = reduced ? [
+  [fmt(M.found), "SNPs with traits in the old analysis"],
+  [fmt(M.matched_snps), "SNPs shown here"],
+  [fmt(new Set(strong.map(m => m[F.trait].toLowerCase())).size), "well-established trait links"],
+] : [
+  [fmt(M.snps), "SNPs analyzed"],
+  [fmt(M.matched_snps), "SNPs linked to at least one trait"],
+  [fmt(new Set(strong.map(m => m[F.trait].toLowerCase())).size), "well-established trait links"],
+  ...(R.clinical ? [[fmt(R.clinical.length), "ClinVar flags (see sensitive section)"]] : []),
+];
+if (M.shareable) {
+  $("shareable").hidden = false;
+  $("sensitive-section").hidden = true;
+  $("copies").hidden = true;
+}
+if (reduced) {
+  $("reduced").hidden = false;
+  $("hl-section").hidden = true;
+  $("sensitive-section").hidden = true;
+  $("copies").hidden = true;
+}
+$("stats").innerHTML = stats.map(([n, l]) => `<div class="card stat"><div class="n">${n}</div><div class="l">${esc(l)}</div></div>`).join("");
+
+// ---- highlights
+$("highlights").innerHTML = R.highlights.map(h => `
+  <div class="card hl ${h.found ? "" : "missing"}">
+    <div class="top"><span class="icon" aria-hidden="true">${h.icon}</span>
+      <div><div class="title">${esc(h.title)}</div>
+      <div class="meta">${esc(h.gene)} · ${snpLink(h.rsids[0])} ${h.genotype ? ` · you: <span class="gt">${esc(h.genotype)}</span>` : ""}</div></div></div>
+    <div class="call">${esc(h.call)}</div>
+    <div class="note">${esc(h.note)}</div>
+  </div>`).join("");
+
+// ---- tier legend
+for (const t of [0, 1, 2]) document.querySelector(`#tiers .m${t}`).outerHTML = meter(t);
+const tiersOn = () => new Set([...document.querySelectorAll("#tiers input:checked")].map(i => +i.value));
+$("howto-meters").innerHTML = [2, 1, 0].map(t => `<b style="white-space:nowrap">${meter(t)} ${TIER[t]}</b>`).join(" › ");
+$("tier-legend").innerHTML = [2, 1, 0].map(t => `<span>${meter(t)} ${TIER[t]}</span>`).join("");
+
+const isOther = r => R.categories[r.i] === "Other" ? 1 : 0;
+// ---- category bars (counts distinct traits per topic, split by evidence tier)
+function renderBars() {
+  const counts = R.categories.map(() => [new Set(), new Set(), new Set()]);
+  for (const m of R.matches) counts[m[F.cat]][m[F.tier]].add(m[F.trait].toLowerCase());
+  const rows = counts.map((c, i) => ({i, t: [c[0].size, c[1].size, c[2].size]}))
+    .map(r => ({...r, total: r.t[0] + r.t[1] + r.t[2]}))
+    .filter(r => r.total).sort((a, b) => (isOther(a) - isOther(b)) || (b.t[2] - a.t[2]) || (b.total - a.total));
+  const max = Math.max(1, ...rows.map(r => r.total));
+  const active = $("cat").value;
+  $("bars").innerHTML = rows.map(r => `
+    <div class="bar-row ${String(r.i) === active ? "active" : ""}" data-cat="${r.i}"
+         data-tip="${esc(R.categories[r.i])}: ${r.t[2]} well established, ${r.t[1]} likely, ${r.t[0]} preliminary">
+      <div class="bar-label">${esc(R.categories[r.i])}</div>
+      <div class="bar-track"><div class="bar-fill" style="width:${(r.total / max * 100).toFixed(2)}%">
+        ${[2, 1, 0].filter(t => r.t[t]).map(t => `<span style="flex:${r.t[t]};background:${tierVar(t)}"></span>`).join("")}
+      </div></div>
+      <div class="bar-n">${fmt(r.total)}</div>
+    </div>`).join("") || `<div class="empty">No trait matches.</div>`;
+}
+
+// ---- chromosome map: 2 Mb sections shaded by how many strong/moderate SNPs they hold
+const BIN = 2e6;
+const binClass = n => Math.min(4, Math.floor(Math.log2(n)));          // 1, 2–3, 4–7, 8–15, 16+
+const BIN_LABELS = ["1", "2–3", "4–7", "8–15", "16+"];
+const bins = new Map();   // "chrom:index" -> {chrom, i, snps: Map(rsid -> best match)}
+function renderChroms() {
+  bins.clear();
+  for (const m of R.matches) {
+    if (m[F.tier] < 1 || !m[F.pos]) continue;
+    const key = m[F.chrom] + ":" + Math.floor(m[F.pos] / BIN);
+    if (!bins.has(key)) bins.set(key, {chrom: m[F.chrom], i: Math.floor(m[F.pos] / BIN), snps: new Map()});
+    const b = bins.get(key).snps, prev = b.get(m[F.rsid]);
+    if (!prev || m[F.tier] > prev[F.tier] || (m[F.tier] === prev[F.tier] && m[F.n] > prev[F.n])) b.set(m[F.rsid], m);
+  }
+  const maxLen = CHROMS[0][1];
+  const shown = new Set([...bins.values()].map(b => b.chrom));
+  $("chroms").innerHTML = CHROMS.filter(([c]) => c !== "MT" || shown.has(c)).map(([c, len]) => {
+    const w = Math.max(len / maxLen * 100, 1.5), nb = Math.ceil(len / BIN);
+    let cells = "";
+    for (let i = 0; i < nb; i++) {
+      const b = bins.get(c + ":" + i);
+      if (!b) continue;
+      const x = i * BIN / len * 100, bw = Math.min(BIN, len - i * BIN) / len * 100;
+      cells += `<rect x="${x.toFixed(3)}%" y="2" width="${bw.toFixed(3)}%" height="12" fill="var(--d${binClass(b.snps.size)})" stroke="var(--surface)" stroke-width="1" data-bin="${c}:${i}"/>`;
+    }
+    return `<div class="chrom-row"><div class="name">${c}</div>
+      <svg width="${w.toFixed(2)}%"><rect x="0" y="2" width="100%" height="12" rx="3" fill="var(--track)"/>${cells}</svg></div>`;
+  }).join("");
+  $("chrom-legend").innerHTML = `<span>SNPs per 2 Mb section:</span>` +
+    BIN_LABELS.map((l, k) => `<span><i style="background:var(--d${k})"></i>${l}</span>`).join("");
+}
+const binAt = e => e.target.closest && e.target.closest("rect[data-bin]");
+$("chroms").addEventListener("mousemove", e => {
+  const el = binAt(e); if (!el) return hideTip();
+  const b = bins.get(el.dataset.bin);
+  const top = [...b.snps.values()].sort((a, z) => (z[F.tier] - a[F.tier]) || (z[F.n] - a[F.n])).slice(0, 4);
+  showTip(e, `<b>chr${esc(b.chrom)}: ${b.i * 2}–${b.i * 2 + 2} Mb</b> · ${b.snps.size} SNP${b.snps.size === 1 ? "" : "s"}<br>` +
+    top.map(m => `${esc(m[F.trait])} <span style="opacity:.7">(${esc(m[F.rsid])})</span>`).join("<br>") +
+    (b.snps.size > 4 ? `<br>+${b.snps.size - 4} more · click to see all` : ""));
+});
+$("chroms").addEventListener("mouseleave", hideTip);
+$("chroms").addEventListener("click", e => {
+  const el = binAt(e); if (!el) return;
+  const b = bins.get(el.dataset.bin);
+  $("q").value = `chr${b.chrom}:${b.i * 2}-${b.i * 2 + 2}Mb`; $("cat").value = ""; page = 0;
+  renderTable(); renderBars(); $("explorer").scrollIntoView({behavior: "smooth"});
+});
+
+// ---- tooltip
+const tip = $("tip");
+function showTip(e, htmlText) {
+  tip.innerHTML = htmlText; tip.style.display = "block";
+  const x = Math.min(e.clientX + 14, window.innerWidth - tip.offsetWidth - 8);
+  const y = e.clientY + 16 + tip.offsetHeight > window.innerHeight ? e.clientY - tip.offsetHeight - 10 : e.clientY + 16;
+  tip.style.left = x + "px"; tip.style.top = y + "px";
+}
+function hideTip() { tip.style.display = "none"; }
+$("bars").addEventListener("mousemove", e => {
+  const row = e.target.closest(".bar-row"); row ? showTip(e, esc(row.dataset.tip)) : hideTip();
+});
+$("bars").addEventListener("mouseleave", hideTip);
+$("bars").addEventListener("click", e => {
+  const row = e.target.closest(".bar-row"); if (!row) return;
+  $("cat").value = $("cat").value === row.dataset.cat ? "" : row.dataset.cat;
+  page = 0; renderTable(); renderBars();
+});
+
+// ---- explorer table
+const PAGE = 50;
+let page = 0, pageSize = PAGE;
+$("cat").innerHTML += R.categories.map((c, i) => [c, i])
+  .sort(([a], [b]) => (a === "Other") - (b === "Other") || a.localeCompare(b))
+  .map(([c, i]) => `<option value="${i}">${esc(c)}</option>`).join("");
+const byTier = (a, b) =>
+  (b[F.tier] - a[F.tier]) || (b[F.n] - a[F.n]) || ((a[F.p] ?? 1) - (b[F.p] ?? 1)) || a[F.trait].localeCompare(b[F.trait]);
+// Each sort: [value getter (null = unknown, always listed last), first-click direction]
+const SORTS = {
+  trait: [m => m[F.trait].toLowerCase(), "ascending", ["A–Z", "Z–A"]],
+  size: [m => m[F.size] >= 0 ? m[F.size] : null, "descending", ["smallest first", "largest first"]],
+  common: [m => m[F.carriers], "ascending", ["rarest first", "most common first"]],
+  tier: [m => m[F.tier] * 1e6 + m[F.n] * 1e3 - Math.log10(m[F.p] || 1e-300) / 1e3, "descending",
+         ["least established first", "most established first"]],
+};
+// Sorts stack: the column clicked last is the main sort, and the columns
+// clicked before it break ties (up to 3), like sorting a spreadsheet twice.
+const DEFAULT_SORT = [{key: "tier", dir: "descending"}];
+let sortKeys = DEFAULT_SORT.slice(), sorted;
+function applySort() {
+  const keys = sortKeys.map(({key, dir}) => [SORTS[key][0], dir === "ascending" ? 1 : -1]);
+  sorted = R.matches.slice().sort((a, b) => {
+    for (const [get, sign] of keys) {
+      const x = get(a), y = get(b);
+      if (x == null || y == null) { if ((x == null) !== (y == null)) return x == null ? 1 : -1; continue; }
+      if (x !== y) return x < y ? -sign : sign;
+    }
+    return byTier(a, b);
+  });
+  for (const th of document.querySelectorAll("th[data-sort]")) {
+    const k = sortKeys.findIndex(s => s.key === th.dataset.sort);
+    th.setAttribute("aria-sort", k === 0 ? sortKeys[0].dir : "none");
+    th.querySelector("button").dataset.ind = k < 0 ? "" :
+      ` ${sortKeys[k].dir === "ascending" ? "▲" : "▼"}${sortKeys.length > 1 ? k + 1 : ""}`;
+  }
+  $("sort-summary").textContent = sortKeys.length > 1 ? "Sorted by " + sortKeys.map(({key, dir}) =>
+    `${SORT_NAMES[key]} (${dir === "ascending" ? SORTS[key][2][0] : SORTS[key][2][1]})`).join(", then ") : "";
+}
+const SORT_NAMES = {trait: "trait", size: "effect", common: "how common", tier: "how well established"};
+applySort();
+for (const th of document.querySelectorAll("th[data-sort]")) th.querySelector("button").onclick = () => {
+  const key = th.dataset.sort;
+  if (sortKeys[0].key === key) {
+    sortKeys[0] = {key, dir: sortKeys[0].dir === "ascending" ? "descending" : "ascending"};
+  } else {
+    sortKeys = [{key, dir: SORTS[key][1]}, ...sortKeys.filter(s => s.key !== key)].slice(0, 3);
+  }
+  applySort(); page = 0; renderTable();
+};
+
+// Measured traits (height, levels...) vs. conditions (diabetes...): decided in Python (F.measured).
+const lowerFirst = t => /^[A-Z][a-z]/.test(t) ? t[0].toLowerCase() + t.slice(1) : t;
+function notes(m) {
+  let s = "";
+  if (m[F.dissent]) s += ` ${m[F.dissent]} of ${m[F.n]} studies pointed the other way.`;
+  if (m[F.n] === 1 && m[F.carriers] != null && m[F.carriers] > 0.95)
+    s += " Only one study, and nearly everyone carries this allele, so on its own this tells you very little.";
+  return s;
+}
+function explain(m) {
+  const tl = lowerFirst(m[F.trait]), measured = !!m[F.measured];
+  const dir = m[F.dir], size = m[F.size], c = m[F.carriers];
+  const adv = size >= 0 ? ["very slightly ", "slightly ", "noticeably ", "substantially "][size] : "";
+  if (dir === 2) return `Studies disagree on whether this allele goes with more or less ${tl}.`;
+  if (measured && dir) return `On average, each copy goes with ${adv}${dir > 0 ? "higher" : "lower"} ${tl}${m[F.detail] ? ` (${m[F.detail]})` : ""}.`;
+  if (measured) return `Linked to ${tl} in large studies; which way it goes wasn't reported.`;
+  if (dir < 0) return `In large studies, people with this allele were ${adv}less likely to have ${tl}.`;
+  return `In large studies, people with this allele were ${adv || "somewhat "}more likely to have ${tl}.` +
+    (size >= 0 ? "" : c != null && c < 0.05 ? " The size of the effect wasn't reported."
+      : " The size wasn't reported; for common variants like this it's usually small (roughly 5–20% higher odds per copy).");
+}
+function effectCell(m) {
+  const measured = !!m[F.measured], dir = m[F.dir], size = m[F.size];
+  if (dir === 2) return `<span class="big">↕ Mixed</span><div class="small">studies disagree</div>`;
+  const arrow = dir > 0 ? "↑" : dir < 0 ? "↓" : measured ? "" : "↑";
+  const what = measured ? (dir > 0 ? "higher" : dir < 0 ? "lower" : "direction not reported")
+                        : (dir < 0 ? "less likely" : "more likely");
+  return `<span class="big">${arrow} ${size >= 0 ? SIZE[size] : "Size unknown"}</span><div class="small">${what}</div>`;
+}
+function commonCell(c) {
+  if (c == null) return `<span class="small">—</span>`;
+  const pct = c < 0.01 ? "<1%" : c > 0.99 ? ">99%" : Math.round(c * 100) + "%";
+  const label = c >= 0.2 ? "Common" : c >= 0.05 ? "Fairly common" : c >= 0.01 ? "Uncommon" : "Rare";
+  return `<span class="big" title="${pct} of people carry at least one copy">${pct}</span><div class="small">${label}</div>`;
+}
+
+function filtered() {
+  const q = $("q").value.trim().toLowerCase(), cat = $("cat").value;
+  const region = q.match(/^chr(\w+):(\d+)-(\d+)mb$/);
+  if (region) {
+    const [, c, a, b] = region, lo = a * 1e6, hi = b * 1e6, tiers = tiersOn();
+    return sorted.filter(m => m[F.chrom].toLowerCase() === c && m[F.pos] >= lo && m[F.pos] < hi && tiers.has(m[F.tier]));
+  }
+  const tiers = tiersOn(), minCopies = +$("copies").value, minSize = +$("size").value;
+  return sorted.filter(m => tiers.has(m[F.tier]) && (m[F.copies] == null || m[F.copies] >= minCopies) &&
+    m[F.size] >= minSize &&
+    (cat === "" || m[F.cat] === +cat) &&
+    (!q || m[F.trait].toLowerCase().includes(q) || m[F.genes].toLowerCase().includes(q) || m[F.rsid] === q));
+}
+function rowHtml(m, cls = "") {
+  return `<tr class="${cls}">
+      <td class="trait">${cls === "child" ? "" : `${esc(m[F.trait])}<div class="small">${esc(R.categories[m[F.cat]])}</div>`}<div class="say">${esc(explain(m))}<span class="caution">${esc(notes(m))}</span></div></td>
+      <td>${effectCell(m)}</td>
+      <td>${commonCell(m[F.carriers])}</td>
+      <td style="white-space:nowrap"><span class="badge">${meter(m[F.tier])} ${TIER[m[F.tier]]}</span>
+        <div class="small">${m[F.n]} ${m[F.n] === 1 ? "study" : "studies"}${m[F.p] != null ? " · p " + fmtP(m[F.p]) : ""}</div></td>
+      <td>${snpLink(m[F.rsid])}<div class="small">${esc(m[F.genes].split(", ").slice(0, 3).join(", ") || "—")}</div>
+        <div class="small">${m[F.gt] == null ? "you carry it" :
+          `you: <span class="gt">${esc(m[F.gt])}</span> · ${m[F.copies]} ${m[F.copies] === 1 ? "copy" : "copies"}`}</div></td>
+    </tr>`;
+}
+// One summary line per trait. Deliberately no "up vs down" tally or combined
+// score: studies mostly name risk-raising alleles, and effects differ in size,
+// so counts would mislead.
+function groupHtml(g) {
+  const ms = g.rows, open = openGroups.has(g.key);
+  const sizes = ms.map(m => m[F.size]).filter(x => x >= 0);
+  const best = Math.max(...ms.map(m => m[F.tier]));
+  const cs = ms.map(m => m[F.carriers]).filter(c => c != null);
+  const pct = c => c < 0.01 ? "<1%" : c > 0.99 ? ">99%" : Math.round(c * 100) + "%";
+  return `<tr class="group ${open ? "open" : ""}" data-key="${esc(g.key)}">
+      <td class="trait">${esc(ms[0][F.trait])}<div class="small">${esc(R.categories[ms[0][F.cat]])}</div>
+        <div class="say">${ms.length} of your variants are linked to this. ${open ? "Each is listed below." : "Click to see each one."}
+          Their effects don't simply add up, so this isn't an overall score.</div></td>
+      <td><span class="big">${sizes.length ? "Up to " + SIZE[Math.max(...sizes)] : "Size unknown"}</span><div class="small">largest single effect</div></td>
+      <td>${cs.length ? `<span class="big">${pct(Math.min(...cs))}${cs.length > 1 ? " to " + pct(Math.max(...cs)) : ""}</span><div class="small">range</div>` : `<span class="small">—</span>`}</td>
+      <td style="white-space:nowrap"><span class="badge">${meter(best)} ${TIER[best]}</span><div class="small">best of ${ms.length}</div></td>
+      <td><span class="big">${ms.length} variants</span></td>
+    </tr>` + (open ? ms.map(m => rowHtml(m, "child")).join("") : "");
+}
+const openGroups = new Set();
+function renderTable() {
+  const list = filtered(), grouped = $("group").checked;
+  let units = list;
+  if (grouped) {   // groups keep the current sort order of their best member
+    const map = new Map();
+    for (const m of list) {
+      const key = m[F.trait].toLowerCase();
+      if (!map.has(key)) map.set(key, {key, rows: []});
+      map.get(key).rows.push(m);
+    }
+    units = [...map.values()];
+  }
+  const pages = Math.max(1, Math.ceil(units.length / pageSize));
+  page = Math.min(page, pages - 1);
+  const slice = units.slice(page * pageSize, (page + 1) * pageSize);
+  $("rows").innerHTML = slice.map(u => !grouped ? rowHtml(u) : u.rows.length === 1 ? rowHtml(u.rows[0]) : groupHtml(u)).join("")
+    || `<tr><td colspan="5" class="empty">No matches for these filters.</td></tr>`;
+  const noun = grouped ? "traits" : "rows";
+  $("count").textContent = units.length
+    ? `${fmt(page * pageSize + 1)}–${fmt(page * pageSize + slice.length)} of ${fmt(units.length)} ${noun}` : "";
+  $("prev").disabled = page === 0; $("next").disabled = page >= pages - 1;
+}
+$("rows").addEventListener("click", e => {
+  const tr = e.target.closest("tr.group");
+  if (!tr || e.target.closest("a")) return;
+  const k = tr.dataset.key;
+  openGroups.has(k) ? openGroups.delete(k) : openGroups.add(k);
+  renderTable();
+});
+let debounce;
+$("q").addEventListener("input", () => { clearTimeout(debounce); debounce = setTimeout(() => { page = 0; renderTable(); }, 150); });
+for (const id of ["cat", "tiers", "copies", "size", "group"]) $(id).addEventListener("change", () => { page = 0; renderTable(); renderBars(); });
+$("reset").onclick = () => {
+  $("q").value = ""; $("cat").value = ""; $("copies").value = "0"; $("size").value = "-2"; $("group").checked = false;
+  for (const i of document.querySelectorAll("#tiers input")) i.checked = i.value !== "0";
+  openGroups.clear();
+  sortKeys = DEFAULT_SORT.slice(); applySort(); page = 0; renderTable(); renderBars();
+};
+$("prev").onclick = () => { page--; renderTable(); };
+$("next").onclick = () => { page++; renderTable(); };
+
+// ---- sensitive
+const A = R.apoe;
+if (A) $("apoe").innerHTML = `<div class="flag"><b>${A.icon} ${esc(A.title)}</b>
+  <span class="small sub"> · ${A.rsids.map(snpLink).join(" + ")} · you: <span class="gt">${esc(A.genotype)}</span></span>
+  <div style="margin:6px 0">${esc(A.call)}</div><div class="sub" style="font-size:13px">${esc(A.note)}</div></div>`;
+if (R.clinical) $("clinical").innerHTML = R.clinical.length ? R.clinical.map(c => `<div class="flag">
+    <b>${esc(c.traits.slice(0, 4).join("; ") || "Unspecified condition")}${c.traits.length > 4 ? ` <span class="sub">+${c.traits.length - 4} more</span>` : ""}</b>
+    <div class="small sub">${snpLink(c.rsid)} · chr${esc(c.chrom)}:${fmt(+c.pos)}${c.genes ? " · " + esc(c.genes) : ""} ·
+      you: <span class="gt">${esc(c.genotype)}</span> (${c.copies} ${c.copies === 1 ? "copy" : "copies"} of a non-reference allele) ·
+      ClinVar: ${esc(c.significance.join(", "))}</div></div>`).join("")
+  : `<p class="sub">None found. (A chip only tests a small fraction of known disease variants, so this doesn't rule anything out.)</p>`;
+
+// ---- print: include more rows (the sensitive section prints only if opened)
+addEventListener("beforeprint", () => { pageSize = 200; page = 0; renderTable(); });
+addEventListener("afterprint", () => { pageSize = PAGE; renderTable(); });
+
+renderBars(); renderChroms(); renderTable();
+</script>
+</body>
+</html>
