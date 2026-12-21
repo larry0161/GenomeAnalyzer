@@ -1,5 +1,8 @@
-# GenomeAnalyzer 2
-23&amp;Me Genome Analysis
+# GenomeAnalyzer
+
+Analyze your own 23andMe raw data on your own computer.
+
+> **For education and curiosity only. Not medical advice, and not a diagnostic tool.** See the [Disclaimer](#disclaimer) before using it.
 
 Motivation behind this script was the lack of services providing free genome analysis without having to divulge your private genetic profile. This script allows users to analyze their own genome without having to give up such sensitive information.
 
@@ -84,5 +87,13 @@ It still shows which trait-linked alleles you carry, plus the highlight explanat
 - Topics are assigned automatically from trait names, so some will be off.
 - Internal 23andMe IDs (starting with `i`) and no-calls (`--`) are skipped, as Ensembl has no data for them.
 - The report and text files contain your genetic data. The included `.gitignore` keeps them out of git; take care if you share them.
+
+## Disclaimer
+
+- **Not medical advice.** GenomeAnalyzer is a hobby project for education and curiosity. It is not a medical device and is not intended to diagnose, treat, prevent or assess the risk of any disease. Don't make health, lifestyle, family-planning or treatment decisions based on it. Talk to a doctor or a certified genetic counselor, and confirm any finding with a clinical-grade test.
+- **Results may be wrong.** The tool relies on third-party databases (Ensembl, the GWAS Catalog, ClinVar, 1000 Genomes) that contain errors and change over time, and on automated interpretation that simplifies complex research. Consumer genotyping chips also miscall some variants, especially rare ones.
+- **No warranty.** The software is provided "as is", without warranty of any kind. The author is not liable for any decisions made or consequences arising from its use or from the results it produces.
+- **Your data is your responsibility.** The tool runs locally and never uploads your genotypes; only SNP IDs are sent to Ensembl to look up public information. The files it creates contain sensitive genetic information, so store and share them carefully.
+- **Not affiliated with 23andMe.** This project is independent and is not endorsed by or affiliated with 23andMe, Inc. "23andMe" is a trademark of its owner and is used here only to describe the file format the tool reads.
 
 I hope you find the script useful. Have fun!
