@@ -96,4 +96,8 @@ It still shows which trait-linked alleles you carry, plus the highlight explanat
 - **Your data is your responsibility.** The tool runs locally and never uploads your genotypes; only SNP IDs are sent to Ensembl to look up public information. The files it creates contain sensitive genetic information, so store and share them carefully.
 - **Not affiliated with 23andMe.** This project is independent and is not endorsed by or affiliated with 23andMe, Inc. "23andMe" is a trademark of its owner and is used here only to describe the file format the tool reads.
 
+## License
+
+[MIT](LICENSE)
+
 I hope you find the script useful. Have fun!
